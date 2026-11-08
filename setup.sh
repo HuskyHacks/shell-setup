@@ -20,6 +20,35 @@ install_apt_packages() {
         unzip p7zip-full neofetch tmux plocate libnotify4 libsecret-1-0 >/dev/null
 }
 
+install_cargo() {
+    export PATH="$HOME/.cargo/bin:$PATH"
+    if command -v cargo >/dev/null 2>&1; then
+        echo "[+] cargo already installed – skipping"
+        return 0
+    fi
+    echo "[+] Installing Rust toolchain via rustup"
+    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+        | sh -s -- -y --profile minimal --no-modify-path >/dev/null
+}
+
+install_just() {
+    if [[ -x "$HOME/.cargo/bin/just" ]]; then
+        echo "[+] just already installed – skipping"
+        return 0
+    fi
+    echo "[+] Installing just via cargo"
+    cargo install --locked just
+}
+
+configure_just_completions() {
+    command -v just >/dev/null 2>&1 || return 0
+    if command -v fish >/dev/null 2>&1; then
+        mkdir -p ~/.config/fish/completions
+        just --completions fish > ~/.config/fish/completions/just.fish
+        echo "[i] Installed just tab-completion for Fish"
+    fi
+}
+
 install_obsidian() {
     echo "[+] Checking for Obsidian…"
     if command -v obsidian >/dev/null 2>&1; then
@@ -167,47 +196,6 @@ install_powershell() {
     pwsh --version || true
 }
 
-install_poetry() {
-    echo "[+] Checking for Poetry…"
-    if command -v poetry >/dev/null 2>&1; then
-        echo "[+] Poetry already installed – skipping"
-        return 0
-    fi
-
-    echo "[+] Installing Poetry via install.python-poetry.org"
-    curl -sSL https://install.python-poetry.org | python3 - >/dev/null
-
-    local POETRY_BIN="$HOME/.local/bin/poetry"
-    if [[ ! -x $POETRY_BIN ]]; then
-        echo "[!] Poetry installation failed (binary not found)"; exit 1
-    fi
-    echo "[+] Poetry installed to $POETRY_BIN"
-
-    if ! grep -qx 'export PATH="$HOME/.local/bin:$PATH"' ~/.bashrc 2>/dev/null; then
-        echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
-        echo "[i] Added ~/.local/bin to PATH in ~/.bashrc"
-    fi
-
-    if command -v fish >/dev/null 2>&1; then
-        mkdir -p ~/.config/fish/conf.d
-        local FISH_PATH_SNIPPET=~/.config/fish/conf.d/poetry_path.fish
-        if ! grep -q 'fish_user_paths.*\.local/bin' "$FISH_PATH_SNIPPET" 2>/dev/null; then
-            echo 'set -Ua fish_user_paths $HOME/.local/bin' > "$FISH_PATH_SNIPPET"
-            echo "[i] Added ~/.local/bin to Fish user paths (conf.d/poetry_path.fish)"
-        fi
-
-        mkdir -p ~/.config/fish/completions
-        poetry completions fish > ~/.config/fish/completions/poetry.fish
-        echo "[i] Installed Poetry tab-completion for Fish"
-    fi
-
-    if command -v pwsh >/dev/null 2>&1; then
-        mkdir -p ~/.config/powershell/completions
-        poetry completions powershell > ~/.config/powershell/completions/poetry.ps1
-        echo "[i] Installed Poetry tab-completion for PowerShell"
-    fi
-}
-
 _write_uv_shell_completions() {
     local UV_BIN="$HOME/.local/bin/uv"
     local UVX_BIN="$HOME/.local/bin/uvx"
@@ -272,7 +260,6 @@ configure_fish() {
     cp ./fish/config.fish ~/.config/fish/config.fish
     cp ./fish/dracula.fish ~/.config/fish/conf.d/
     cp ./fish/starship.fish ~/.config/fish/conf.d/starship.fish
-    cp ./fish/poetry.fish ~/.config/fish/completions/poetry.fish
 }
 
 configure_powershell() {
@@ -397,6 +384,9 @@ main() {
     install_starship
     install_powershell
     configure_fish
+    install_cargo
+    install_just
+    configure_just_completions
     install_nerdfont
     install_uv
     configure_tmux

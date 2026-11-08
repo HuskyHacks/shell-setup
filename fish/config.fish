@@ -36,11 +36,6 @@ function guidnow
     end
 end
 
-function poetry-shell
-    set -l activate_command (poetry env activate)
-    eval $activate_command
-end
-
 alias ls 'ls --color=auto'
 alias grep 'grep --color=auto'
 alias fgrep 'fgrep --color=auto'
@@ -58,12 +53,12 @@ alias dockershell 'sudo docker run --rm -i -t --entrypoint=/bin/bash'
 alias dockershellsh 'sudo docker run --rm -i -t --entrypoint=/bin/sh'
 
 
-function __jn_init --description "Poetry + JupyterLab bootstrap (data/ dir, Dracula theme)"
+function __jn_init --description "uv + JupyterLab bootstrap (data/ dir, Dracula theme)"
     argparse -N 0 'open' 'python=' -- $argv
     or return 1
 
-    type -q poetry; or begin
-        echo (set_color red)"Poetry not found – install it first."(set_color normal)
+    type -q uv; or begin
+        echo (set_color red)"uv not found – install it first."(set_color normal)
         return 1
     end
 
@@ -76,14 +71,10 @@ function __jn_init --description "Poetry + JupyterLab bootstrap (data/ dir, Drac
         return 1
     end
 
-    poetry init --name "$project" --description "" -n
-
-    if set -q _flag_python
-        poetry env use $_flag_python >/dev/null
-    end
-
-    poetry add --group dev jupyterlab JLDracula >/dev/null
-    poetry install --no-root >/dev/null
+    set -l pyargs
+    set -q _flag_python; and set pyargs --python $_flag_python
+    uv init --bare --name "$project" $pyargs; or return 1
+    uv add --dev jupyterlab JLDracula; or return 1
 
     printf '%s\n' \
     '{' \
@@ -108,10 +99,10 @@ function __jn_init --description "Poetry + JupyterLab bootstrap (data/ dir, Drac
     end
 
     set_color green; echo "Ready!"; set_color normal
-    echo "Run:  poetry run jupyter lab $notebook"
+    echo "Run:  uv run jupyter lab $notebook"
 
     if set -q _flag_open
-        poetry run jupyter lab $notebook &
+        uv run jupyter lab $notebook &
     end
 end
 

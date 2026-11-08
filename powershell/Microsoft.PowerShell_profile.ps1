@@ -3,6 +3,7 @@
 if ([Environment]::GetCommandLineArgs() -contains '-NonInteractive') {
     return
 }
+[Console]::OutputEncoding = [Console]::InputEncoding = [Text.UTF8Encoding]::new($false)
 
 function Add-PathPrefix {
     param([string]$Dir)
@@ -62,15 +63,6 @@ function guidnow {
             & uuidgen
         }
     }
-}
-
-function poetry-shell {
-    if (-not (Get-Command poetry -ErrorAction SilentlyContinue)) {
-        Write-Error 'poetry not found.'
-        return
-    }
-    $activate = poetry env activate 2>&1 | Out-String
-    Invoke-Expression $activate.Trim()
 }
 
 if (-not $IsWindows) {
@@ -135,8 +127,8 @@ function global:__jn_init {
         [string]$Python,
         [Parameter(Position = 0)] [string]$Project
     )
-    if (-not (Get-Command poetry -ErrorAction SilentlyContinue)) {
-        Write-Host 'Poetry not found – install it first.' -ForegroundColor Red
+    if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
+        Write-Host 'uv not found – install it first.' -ForegroundColor Red
         return
     }
     if ([string]::IsNullOrWhiteSpace($Project)) {
@@ -147,12 +139,11 @@ function global:__jn_init {
         Write-Host 'pyproject.toml already exists – aborting.' -ForegroundColor Yellow
         return
     }
-    poetry init --name $Project --description '' -n
-    if (-not [string]::IsNullOrWhiteSpace($Python)) {
-        poetry env use $Python 2>&1 | Out-Null
-    }
-    poetry add --group dev jupyterlab JLDracula 2>&1 | Out-Null
-    poetry install --no-root 2>&1 | Out-Null
+    $pyArgs = if ([string]::IsNullOrWhiteSpace($Python)) { @() } else { @('--python', $Python) }
+    uv init --bare --name $Project @pyArgs
+    if ($LASTEXITCODE -ne 0) { return }
+    uv add --dev jupyterlab JLDracula
+    if ($LASTEXITCODE -ne 0) { return }
     @'
 {
  "cells": [],
@@ -177,10 +168,10 @@ function global:__jn_init {
         Set-Content -LiteralPath 'README.md' -Value "# $Project" -Encoding utf8
     }
     Write-Host 'Ready!' -ForegroundColor Green
-    Write-Host "Run:  poetry run jupyter lab $notebook"
+    Write-Host "Run:  uv run jupyter lab $notebook"
     if ($Open) {
-        $poetryExe = (Get-Command poetry -ErrorAction Stop).Source
-        Start-Process -FilePath $poetryExe -ArgumentList @('run', 'jupyter', 'lab', $notebook)
+        $uvExe = (Get-Command uv -ErrorAction Stop).Source
+        Start-Process -FilePath $uvExe -ArgumentList @('run', 'jupyter', 'lab', $notebook)
     }
 }
 
@@ -219,7 +210,7 @@ if ($__interactive) {
     }
 
     $compDir = Join-Path (Split-Path $PROFILE -Parent) 'completions'
-    foreach ($f in @('uv.ps1', 'uvx.ps1', 'poetry.ps1')) {
+    foreach ($f in @('uv.ps1', 'uvx.ps1')) {
         $p = Join-Path $compDir $f
         if (Test-Path -LiteralPath $p) {
             . $p
