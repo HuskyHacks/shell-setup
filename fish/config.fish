@@ -36,16 +36,30 @@ function guidnow
     end
 end
 
-alias ls 'ls --color=auto'
+if type -q eza
+    alias ls 'eza --icons'
+else
+    alias ls 'ls --color=auto'
+end
 alias grep 'grep --color=auto'
 alias fgrep 'fgrep --color=auto'
 alias egrep 'egrep --color=auto'
 alias diff 'diff --color=auto'
 alias ip 'ip --color=auto'
 
-alias ll 'ls -alFh'
-alias la 'ls -Ah'
-alias l 'ls -CFh'
+if type -q eza
+    alias ll 'eza --icons -alF'
+    alias la 'eza --icons -a'
+    alias l 'eza --icons -F'
+else
+    alias ll 'ls -alFh'
+    alias la 'ls -Ah'
+    alias l 'ls -CFh'
+end
+
+type -q batcat; and alias bat batcat
+type -q fdfind; and alias fd fdfind
+set -gx BAT_THEME Dracula
 
 alias flag 'head /dev/urandom | md5sum | cut -d " " -f1 | xargs printf "flag{%s}\n"'
 
@@ -123,7 +137,12 @@ if status is-interactive
         exec tmux new-session -A -s main
     end
 
-    if type -q neofetch
-        neofetch --color_blocks off
+    type -q zoxide; and zoxide init fish | source
+
+    if test -r /usr/share/doc/fzf/examples/key_bindings.fish
+        source /usr/share/doc/fzf/examples/key_bindings.fish
+        fzf_key_bindings
     end
+
+    type -q fastfetch; and fastfetch
 end

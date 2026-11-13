@@ -201,8 +201,8 @@ if ($__interactive) {
         }
     }
 
-    if (Get-Command neofetch -ErrorAction SilentlyContinue) {
-        & neofetch --color_blocks off
+    if (Get-Command fastfetch -ErrorAction SilentlyContinue) {
+        & fastfetch
     }
 
     if (Get-Command starship -ErrorAction SilentlyContinue) {

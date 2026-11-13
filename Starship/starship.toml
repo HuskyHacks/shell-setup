@@ -1,6 +1,9 @@
+"$schema" = 'https://starship.rs/config-schema.json'
+
 palette = "dracula"
 
-format = "$username$os$hostname$localip$shlvl$singularity$kubernetes$nats$directory$vcsh$fossil_branch$fossil_metrics$git_branch$git_commit$git_state$git_metrics$git_status$hg_branch$hg_state$pijul_channel$docker_context$package$bun$c$cmake$cobol$cpp$daml$dart$deno$dotnet$elixir$elm$erlang$fennel$fortran$gleam$golang$gradle$haskell$haxe$helm$java$julia$kotlin$lua$mojo$nim$nodejs$ocaml$odin$opa$perl$php$pulumi$purescript$python$quarto$raku$rlang$red$ruby$rust$scala$solidity$swift$terraform$typst$vlang$vagrant$xmake$zig$buf$guix_shell$nix_shell$conda$pixi$meson$spack$memory_usage$aws$gcloud$openstack$azure$direnv$env_var$mise$crystal$custom$sudo$cmd_duration$line_break$jobs$battery$time$status$container$netns$shell$character"
+format = "$username$os$hostname$all"
+right_format = "$time"
 
 [palettes.dracula]
 background = "#282a36"
@@ -72,15 +75,7 @@ show_always = true
 disabled = false
 time_format = "[%R]"
 style = "bold comment"
-format = '  [ $time]($style) '
-
-[directory.substitutions]
-"Documents" = "󰈙"
-"Downloads" = " "
-"Desktop" = "🖥"
-"Music" = " "
-"Pictures" = " "
-
+format = '[ $time]($style)'
 
 [aws]
 symbol = " "
@@ -112,6 +107,13 @@ truncation_length = 3
 truncation_symbol = ""
 truncate_to_repo = true
 repo_root_style = "bold pink"
+
+[directory.substitutions]
+"Documents" = "󰈙"
+"Downloads" = " "
+"Desktop" = "󰟀"
+"Music" = " "
+"Pictures" = " "
 
 [docker_context]
 symbol = " "

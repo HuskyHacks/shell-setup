@@ -89,7 +89,7 @@ export LESS_TERMCAP_us=$'\E[1;32m'
 export LESS_TERMCAP_ue=$'\E[0m'
 
 export PATH=$PATH:/usr/local/go/bin
-. "$HOME/.cargo/env"
+[ -r "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 
-/usr/bin/neofetch --color_blocks off
+command -v fastfetch >/dev/null && fastfetch
 eval "$(starship init bash)"

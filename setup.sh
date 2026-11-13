@@ -17,7 +17,8 @@ install_apt_packages() {
     sudo apt-get install -y --no-install-recommends \
         ca-certificates curl wget gnupg git \
         cmake gcc pkg-config fish fontconfig libfontconfig1-dev \
-        unzip p7zip-full neofetch tmux plocate libnotify4 libsecret-1-0 >/dev/null
+        unzip p7zip-full tmux plocate libnotify4 libsecret-1-0 \
+        fzf zoxide eza bat fd-find ripgrep git-delta btop >/dev/null
 }
 
 install_cargo() {
@@ -57,8 +58,8 @@ install_obsidian() {
     fi
 
     echo "[+] Installing Obsidian…"
-    local DEB="$TMPDIR/obsidian_1.4.13_amd64.deb"
-    wget -q "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.4.13/obsidian_1.4.13_amd64.deb" -O "$DEB"
+    local DEB="$TMPDIR/obsidian_1.15.1_amd64.deb"
+    wget -q "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/obsidian_1.15.1_amd64.deb" -O "$DEB"
 
     sudo dpkg -i "$DEB" >/dev/null || sudo apt-get -f install -y >/dev/null
 
@@ -138,7 +139,7 @@ install_nerdfont() {
 }
 
 install_starship() {
-    local VERSION="v1.24.0"
+    local VERSION="v1.27.0"
     local ARCH="x86_64-unknown-linux-gnu"
     echo "[+] Checking for Starship (${VERSION})…"
 
@@ -157,6 +158,19 @@ install_starship() {
     sudo install -m 0755 "$TMPDIR/starship" /usr/local/bin/starship
 
     starship --version >/dev/null
+}
+
+install_fastfetch() {
+    local VERSION="2.71.0"
+    if command -v fastfetch >/dev/null 2>&1; then
+        echo "[+] fastfetch already installed – skipping"
+        return 0
+    fi
+
+    echo "[+] Installing fastfetch (pinned ${VERSION})"
+    local DEB="$TMPDIR/fastfetch.deb"
+    wget -q "https://github.com/fastfetch-cli/fastfetch/releases/download/${VERSION}/fastfetch-linux-amd64.deb" -O "$DEB"
+    sudo dpkg -i "$DEB" >/dev/null || sudo apt-get -f install -y >/dev/null
 }
 
 install_powershell() {
@@ -249,8 +263,6 @@ configure_starship() {
     echo "[+] Configuring Starship prompt"
     mkdir -p ~/.config
     cp ./Starship/starship.toml ~/.config/starship.toml
-    grep -qxF 'eval "$(starship init bash)"' ~/.bashrc || \
-        echo 'eval "$(starship init bash)"' >> ~/.bashrc
 }
 
 configure_fish() {
@@ -284,11 +296,19 @@ configure_bashrc() {
     echo "[i] bashrc updated. Restart your shell to load changes."
 }
 
-configure_neofetch() {
-    echo "[+] Configuring neofetch"
-    mkdir -p ~/.config/neofetch
-    cp ./neofetch/config.conf ~/.config/neofetch/config.conf
-    cp ./neofetch/snake.txt   ~/.config/neofetch/snake.txt
+configure_fastfetch() {
+    echo "[+] Configuring fastfetch"
+    mkdir -p ~/.config/fastfetch
+    cp ./fastfetch/config.jsonc ./fastfetch/snake.txt ~/.config/fastfetch/
+}
+
+configure_git_delta() {
+    command -v delta >/dev/null 2>&1 || return 0
+    echo "[+] Configuring git to page through delta"
+    git config --global core.pager delta
+    git config --global interactive.diffFilter "delta --color-only"
+    git config --global delta.navigate true
+    git config --global delta.syntax-theme Dracula
 }
 
 configure_vscode() {
@@ -382,6 +402,7 @@ main() {
     install_obsidian
     install_vscode
     install_starship
+    install_fastfetch
     install_powershell
     configure_fish
     install_cargo
@@ -393,7 +414,8 @@ main() {
     configure_vscode
     configure_starship
     configure_powershell
-    configure_neofetch
+    configure_fastfetch
+    configure_git_delta
     configure_bashrc
     welcome
 }
