@@ -8,28 +8,156 @@ if [[ $EUID -eq 0 ]]; then
 fi
 
 TMPDIR="$(mktemp -d)"
-cleanup() { rm -rf "$TMPDIR"; }
+SPIN_PID=""
+cleanup() {
+    if [[ -n "$SPIN_PID" ]]; then
+        kill "$SPIN_PID" 2>/dev/null || true
+        printf '\r\033[K' >&2
+    fi
+    tput cnorm 2>/dev/null || true
+    rm -rf "$TMPDIR"
+}
 trap cleanup EXIT
 
+SPIN_FRAMES=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
+
+spin() {
+    local msg="$1"; shift
+    if [[ ! -t 2 ]]; then
+        "$@"
+        return
+    fi
+
+    local log="$TMPDIR/spin.$RANDOM.log"
+    local start=$SECONDS i=0 rc=0
+    "$@" >"$log" 2>&1 &
+    SPIN_PID=$!
+    tput civis 2>/dev/null || true
+    while kill -0 "$SPIN_PID" 2>/dev/null; do
+        local t=$((SECONDS - start))
+        printf '\r\033[K\033[36m%s\033[0m %s \033[2m(%dm%02ds)\033[0m' \
+            "${SPIN_FRAMES[i++ % ${#SPIN_FRAMES[@]}]}" "$msg" $((t / 60)) $((t % 60)) >&2
+        sleep 0.1
+    done
+    wait "$SPIN_PID" || rc=$?
+    SPIN_PID=""
+    printf '\r\033[K' >&2
+    tput cnorm 2>/dev/null || true
+
+    if (( rc != 0 )); then
+        echo "[!] Failed: $msg (exit $rc)" >&2
+        cat "$log" >&2
+    fi
+    return "$rc"
+}
+
+_apt_lock_holder() {
+    local pid
+    for pid in $(pgrep -x 'unattended-upgr|apt|apt-get|aptitude|dpkg|apt.systemd.dai' 2>/dev/null); do
+        grep -qs 'unattended-upgrade-shutdown' "/proc/$pid/cmdline" && continue
+        cat "/proc/$pid/comm" 2>/dev/null && return 0
+    done
+    return 0
+}
+
+apt_get() {
+    sudo -v
+
+    local holder msg="apt-get $1"
+    holder="$(_apt_lock_holder)"
+    if [[ -n "$holder" ]]; then
+        echo "[!] Another package manager is running ($holder) and holds the apt lock." >&2
+        echo "    Waiting up to 10 min for it to finish. Do NOT kill it mid-upgrade." >&2
+        echo "    Watch progress: tail -f /var/log/unattended-upgrades/unattended-upgrades-dpkg.log" >&2
+        msg="Waiting for apt lock ($holder), then apt-get $1"
+    fi
+
+    spin "$msg" sudo apt-get -o DPkg::Lock::Timeout=600 "$@"
+}
+
+add_fish_ppa() {
+    [[ -r /etc/os-release ]] || return 0
+    local ID=""
+    ID="$(. /etc/os-release && echo "${ID:-}")"
+    [[ "$ID" == "ubuntu" ]] || return 0
+
+    if grep -rqs 'fish-shell/release-4' /etc/apt/sources.list /etc/apt/sources.list.d/; then
+        echo "[+] fish 4.x PPA already configured – skipping"
+        return 0
+    fi
+
+    echo "[+] Adding fish 4.x PPA (ppa:fish-shell/release-4)"
+    command -v add-apt-repository >/dev/null 2>&1 \
+        || apt_get install -y --no-install-recommends software-properties-common >/dev/null
+    sudo -v
+    spin "Adding ppa:fish-shell/release-4" sudo add-apt-repository -y -n ppa:fish-shell/release-4
+}
+
 install_apt_packages() {
+    add_fish_ppa
     echo "[+] Installing apt packages"
-    sudo apt-get update -qq
-    sudo apt-get install -y --no-install-recommends \
+    apt_get update -qq
+    apt_get install -y --no-install-recommends \
         ca-certificates curl wget gnupg git \
         cmake gcc pkg-config fish fontconfig libfontconfig1-dev \
         unzip p7zip-full tmux plocate libnotify4 libsecret-1-0 \
-        fzf zoxide eza bat fd-find ripgrep git-delta btop >/dev/null
+        fzf zoxide bat fd-find ripgrep btop >/dev/null
+}
+
+_apt_has() {
+    apt-cache policy "$1" 2>/dev/null | grep -q 'Candidate: [^(]'
+}
+
+install_eza() {
+    local VERSION="v0.20.0"
+    if command -v eza >/dev/null 2>&1; then
+        echo "[+] eza already installed – skipping"
+        return 0
+    fi
+    if _apt_has eza; then
+        echo "[+] Installing eza via apt"
+        apt_get install -y --no-install-recommends eza >/dev/null
+        return 0
+    fi
+    echo "[+] Installing eza (pinned ${VERSION}) from GitHub"
+    local TGZ="$TMPDIR/eza.tar.gz"
+    curl -fsSL "https://github.com/eza-community/eza/releases/download/${VERSION}/eza_x86_64-unknown-linux-gnu.tar.gz" -o "$TGZ"
+    tar -xzf "$TGZ" -C "$TMPDIR" ./eza
+    sudo install -m 0755 "$TMPDIR/eza" /usr/local/bin/eza
+}
+
+install_delta() {
+    local VERSION="0.18.2"
+    if command -v delta >/dev/null 2>&1; then
+        echo "[+] delta already installed – skipping"
+        return 0
+    fi
+    if _apt_has git-delta; then
+        echo "[+] Installing delta via apt"
+        apt_get install -y --no-install-recommends git-delta >/dev/null
+        return 0
+    fi
+    echo "[+] Installing delta (pinned ${VERSION}) from GitHub"
+    local DEB="$TMPDIR/git-delta.deb"
+    wget -q "https://github.com/dandavison/delta/releases/download/${VERSION}/git-delta_${VERSION}_amd64.deb" -O "$DEB"
+    apt_get install -y "$DEB" >/dev/null
 }
 
 install_cargo() {
     export PATH="$HOME/.cargo/bin:$PATH"
+    if command -v rustup >/dev/null 2>&1; then
+        echo "[+] rustup found – updating stable toolchain"
+        spin "Updating Rust stable toolchain" rustup update stable
+        return 0
+    fi
     if command -v cargo >/dev/null 2>&1; then
-        echo "[+] cargo already installed – skipping"
+        echo "[!] cargo found but not managed by rustup ($(rustc --version 2>/dev/null))."
+        echo "    If 'cargo install' fails on rustc version, remove it and install via rustup."
         return 0
     fi
     echo "[+] Installing Rust toolchain via rustup"
-    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
-        | sh -s -- -y --profile minimal --no-modify-path >/dev/null
+    spin "Installing Rust toolchain" sh -c \
+        "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path"
 }
 
 install_just() {
@@ -38,7 +166,7 @@ install_just() {
         return 0
     fi
     echo "[+] Installing just via cargo"
-    cargo install --locked just
+    spin "Compiling just (cargo install)" cargo install --locked just
 }
 
 configure_just_completions() {
@@ -61,7 +189,7 @@ install_obsidian() {
     local DEB="$TMPDIR/obsidian_1.15.1_amd64.deb"
     wget -q "https://github.com/obsidianmd/obsidian-releases/releases/download/v1.15.1/obsidian_1.15.1_amd64.deb" -O "$DEB"
 
-    sudo dpkg -i "$DEB" >/dev/null || sudo apt-get -f install -y >/dev/null
+    apt_get install -y "$DEB" >/dev/null
 
     echo "[+] Verifying installation..."
     if ! command -v obsidian >/dev/null 2>&1; then
@@ -80,7 +208,8 @@ install_docker() {
     echo "[+] Installing Docker via get.docker.com"
     local INSTALLER="$TMPDIR/get-docker.sh"
     curl -fsSL https://get.docker.com -o "$INSTALLER" >/dev/null
-    sudo sh "$INSTALLER" >/dev/null
+    sudo -v
+    spin "Running Docker installer" sudo sh "$INSTALLER"
 
     if ! groups "$USER" | grep -q '\bdocker\b'; then
         echo "[+] Adding $USER to docker group"
@@ -108,7 +237,7 @@ install_vscode() {
     local DEB="$TMPDIR/vscode.deb"
     wget -q "https://code.visualstudio.com/sha/download?build=stable&os=linux-deb-x64" -O "$DEB"
 
-    sudo dpkg -i "$DEB" >/dev/null || sudo apt-get -f install -y >/dev/null
+    apt_get install -y "$DEB" >/dev/null
 
     echo "[+] Verifying installation..."
     if ! command -v code >/dev/null 2>&1; then
@@ -170,7 +299,7 @@ install_fastfetch() {
     echo "[+] Installing fastfetch (pinned ${VERSION})"
     local DEB="$TMPDIR/fastfetch.deb"
     wget -q "https://github.com/fastfetch-cli/fastfetch/releases/download/${VERSION}/fastfetch-linux-amd64.deb" -O "$DEB"
-    sudo dpkg -i "$DEB" >/dev/null || sudo apt-get -f install -y >/dev/null
+    apt_get install -y "$DEB" >/dev/null
 }
 
 install_powershell() {
@@ -199,9 +328,9 @@ install_powershell() {
     echo "[+] Installing PowerShell via packages.microsoft.com (Ubuntu ${VERSION_ID})"
     local MS_PKG="$TMPDIR/packages-microsoft-prod.deb"
     wget -q "https://packages.microsoft.com/config/ubuntu/${VERSION_ID}/packages-microsoft-prod.deb" -O "$MS_PKG"
-    sudo dpkg -i "$MS_PKG" >/dev/null || sudo apt-get -f install -y >/dev/null
-    sudo apt-get update -qq
-    sudo apt-get install -y powershell >/dev/null
+    apt_get install -y "$MS_PKG" >/dev/null
+    apt_get update -qq
+    apt_get install -y powershell >/dev/null
 
     if ! command -v pwsh >/dev/null 2>&1; then
         echo "[!] pwsh not found after install"
@@ -398,6 +527,8 @@ welcome() {
 main() {
     echo "[+] Bootstrap starting…"
     install_apt_packages
+    install_eza
+    install_delta
     install_docker
     install_obsidian
     install_vscode
